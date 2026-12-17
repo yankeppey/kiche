@@ -1,6 +1,6 @@
 # Reusable workflow: build the desktop-JVM JNI natives that can't be produced on
 # macOS — Linux (.so) and Windows (.dll). Each OS builds natively on its own
-# runner (quiche = Rust + vendored BoringSSL cross-compiles poorly).
+# runner (quiche = Rust + BoringSSL via the `boring` crate; BoringSSL cross-compiles poorly).
 #
 # Two stages per runner:
 #   1. cargo: build libquiche.{a,so,dll,dll.lib}
