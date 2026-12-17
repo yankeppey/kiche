@@ -15,7 +15,7 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
-import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.readLine
 import kotlinx.coroutines.CancellationException
 import kotlin.time.TimeSource
 
@@ -164,9 +164,9 @@ class Http3DemoViewModel {
             var count = 0
             val preview = StringBuilder()
             while (true) {
-                // TODO: readUTF8Line is deprecated in ktor 3.4 (use readLine/readLineStrict).
-                // Tolerated for now; tracked in example/README.md. See KICHE notes.
-                val line = channel.readUTF8Line() ?: break
+                // readLine (not readLineStrict): the NDJSON stream has no line-length limit to
+                // enforce, and the last line may arrive without a trailing break.
+                val line = channel.readLine() ?: break
                 count++
                 if (count <= 5) preview.appendLine(line.take(120))
             }

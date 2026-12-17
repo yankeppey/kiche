@@ -57,10 +57,6 @@ verify properly, bundle a CA bundle (e.g. https://curl.se/ca/cacert.pem) and set
 
 ## Notes / TODO
 
-- **`readUTF8Line` deprecation (Streamed response screen).** `ByteReadChannel.readUTF8Line()` is
-  deprecated in ktor 3.4 (use `readLine`/`readLineStrict`). We keep `bodyAsChannel()` +
-  `readUTF8Line()` because demonstrating the channel-based streaming-read pattern is the point of
-  that screen. Tolerated for now; migrate when convenient.
 - **Streaming is not yet truly incremental.** The engine buffers the full response body before
   exposing it, so the streamed lines are counted from the assembled body. Real incremental
   delivery awaits engine-level response-body streaming.
