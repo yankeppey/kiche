@@ -1,6 +1,6 @@
 import com.android.build.gradle.tasks.ExternalNativeBuildTask
 import org.gradle.jvm.tasks.Jar
-import org.gradle.kotlin.dsl.support.unzipTo
+import javax.inject.Inject
 
 plugins {
     alias(libs.plugins.kotlinMultiplatform)
@@ -152,6 +152,9 @@ val buildJniMacos = tasks.register<Exec>("buildJniMacos") {
 val libquicheNative = configurations.create("libquicheNative") {
     isCanBeResolved = true
     isCanBeConsumed = false
+    // Only the one artifact is wanted; resolving transitively would unpack kotlin-stdlib into
+    // the build directory alongside the natives.
+    isTransitive = false
 }
 dependencies.add(
     "libquicheNative",
@@ -161,6 +164,9 @@ dependencies.add(
 val libquicheNativeJvm = configurations.create("libquicheNativeJvm") {
     isCanBeResolved = true
     isCanBeConsumed = false
+    // Only the one artifact is wanted; resolving transitively would unpack kotlin-stdlib into
+    // the build directory alongside the natives.
+    isTransitive = false
 }
 dependencies.add(
     "libquicheNativeJvm",
@@ -170,63 +176,65 @@ dependencies.add(
 val libquicheHeaders = configurations.create("libquicheHeaders") {
     isCanBeResolved = true
     isCanBeConsumed = false
+    // Only the one artifact is wanted; resolving transitively would unpack kotlin-stdlib into
+    // the build directory alongside the natives.
+    isTransitive = false
 }
 dependencies.add(
     "libquicheHeaders",
     "eu.buney.libquiche:libquiche-headers:${libs.versions.libquiche.get()}",
 )
 
-// A generic (non-typed) task + `doLast` + `unzipTo` is configuration-cache safe;
-// typed Copy/Sync tasks pulling from `zipTree(...)` fail to serialize.
-val extractLibquicheAndroidJni = tasks.register("extractLibquicheAndroidJni") {
+// Unpacks resolved dependency artifacts into a directory.
+//
+// The deprecation notice on `unzipTo` (Gradle 9.7, removed in 10) says to use "ArchiveOperations
+// .zipTree with a Copy task", but a typed Copy/Sync fed from `zipTree(...)` is exactly what fails
+// to serialize for the configuration cache here. Injecting ArchiveOperations and
+// FileSystemOperations into a custom task gets both: no deprecated API, and services that are
+// configuration-cache safe by design.
+abstract class UnzipArtifacts @Inject constructor(
+    private val archiveOps: ArchiveOperations,
+    private val fsOps: FileSystemOperations,
+) : DefaultTask() {
+
+    @get:InputFiles
+    abstract val archives: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun unzip() {
+        val dir = outputDir.get().asFile
+        dir.deleteRecursively()
+        archives.files.forEach { archive ->
+            fsOps.copy {
+                from(archiveOps.zipTree(archive))
+                into(dir)
+            }
+        }
+    }
+}
+
+val extractLibquicheAndroidJni = tasks.register<UnzipArtifacts>("extractLibquicheAndroidJni") {
     group = "build"
     description = "Unzip the :libquiche-android AAR — populates jni/<abi>/libquiche.so"
-    inputs.files(libquicheNative)
-    outputs.dir(layout.buildDirectory.dir("libquiche-android"))
-
-    val artifactsProvider = libquicheNative.incoming.artifactView { lenient(true) }.artifacts
-
-    doLast {
-        val outDir = outputs.files.singleFile
-        outDir.deleteRecursively()
-        artifactsProvider.artifacts.forEach { artifact ->
-            unzipTo(outDir, artifact.file)
-        }
-    }
+    archives.from(libquicheNative.incoming.artifactView { lenient(true) }.files)
+    outputDir = layout.buildDirectory.dir("libquiche-android")
 }
 
-val extractLibquicheJvmNative = tasks.register("extractLibquicheJvmNative") {
+val extractLibquicheJvmNative = tasks.register<UnzipArtifacts>("extractLibquicheJvmNative") {
     group = "build"
     description = "Unzip the :libquiche-jvm JAR — populates native/<os>/<arch>/libquiche.{dylib,so,dll}"
-    inputs.files(libquicheNativeJvm)
-    outputs.dir(layout.buildDirectory.dir("libquiche-jvm"))
-
-    val artifactsProvider = libquicheNativeJvm.incoming.artifactView { lenient(true) }.artifacts
-
-    doLast {
-        val outDir = outputs.files.singleFile
-        outDir.deleteRecursively()
-        artifactsProvider.artifacts.forEach { artifact ->
-            unzipTo(outDir, artifact.file)
-        }
-    }
+    archives.from(libquicheNativeJvm.incoming.artifactView { lenient(true) }.files)
+    outputDir = layout.buildDirectory.dir("libquiche-jvm")
 }
 
-val extractLibquicheHeaders = tasks.register("extractLibquicheHeaders") {
+val extractLibquicheHeaders = tasks.register<UnzipArtifacts>("extractLibquicheHeaders") {
     group = "build"
     description = "Unzip the :libquiche-headers JAR — populates include/quiche.h"
-    inputs.files(libquicheHeaders)
-    outputs.dir(layout.buildDirectory.dir("libquiche-headers"))
-
-    val artifactsProvider = libquicheHeaders.incoming.artifactView { lenient(true) }.artifacts
-
-    doLast {
-        val outDir = outputs.files.singleFile
-        outDir.deleteRecursively()
-        artifactsProvider.artifacts.forEach { artifact ->
-            unzipTo(outDir, artifact.file)
-        }
-    }
+    archives.from(libquicheHeaders.incoming.artifactView { lenient(true) }.files)
+    outputDir = layout.buildDirectory.dir("libquiche-headers")
 }
 
 tasks.named<Jar>("jvmJar") {
