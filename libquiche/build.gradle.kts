@@ -211,7 +211,15 @@ version = libs.versions.libquiche.get()
 
 mavenPublishing {
     publishToMavenCentral()
-    signAllPublications()
+    // signAllPublications() fails the build when no signing key is configured, unless the version
+    // is a SNAPSHOT — so `publishToMavenLocal` breaks for CI and for contributors without the key
+    // the moment a release version is pinned. Sign only when a key is actually there. A release
+    // that lost its secrets still fails loudly: Central rejects unsigned deployments.
+    if (providers.gradleProperty("signingInMemoryKey").isPresent ||
+        providers.gradleProperty("signing.keyId").isPresent
+    ) {
+        signAllPublications()
+    }
 
     coordinates(group.toString(), "libquiche", version.toString())
 
