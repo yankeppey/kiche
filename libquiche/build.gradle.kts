@@ -50,7 +50,7 @@ kotlin {
         }
         target.compilations.getByName("main") {
             cinterops {
-                val libquiche by creating {
+                create("libquiche") {
                     defFile(project.file("cinterop/libquiche.def"))
                     includeDirs.allHeaders(
                         layout.projectDirectory.file("../third_party/quiche/quiche/include").asFile
@@ -73,7 +73,7 @@ kotlin {
 private val quicheBuildRoot = rootProject.layout.buildDirectory.dir("quiche")
 private val cargoTargetRoot = rootProject.layout.projectDirectory.dir("third_party/quiche/target")
 
-val buildLibquicheApple by tasks.registering(Exec::class) {
+val buildLibquicheApple = tasks.register<Exec>("buildLibquicheApple") {
     group = "build"
     description = "Build libquiche for macOS + iOS (arm64/x86_64) via cargo"
     inputs.file(rootProject.file("scripts/build_quiche_apple.sh"))
@@ -86,7 +86,7 @@ val buildLibquicheApple by tasks.registering(Exec::class) {
     commandLine("bash", "-c", "./scripts/build_quiche_apple.sh")
 }
 
-val buildLibquicheAndroid by tasks.registering(Exec::class) {
+val buildLibquicheAndroid = tasks.register<Exec>("buildLibquicheAndroid") {
     group = "build"
     description = "Build libquiche for Android (arm64-v8a, armeabi-v7a, x86_64) via cargo-ndk"
     inputs.file(rootProject.file("scripts/build_quiche_android.sh"))
@@ -111,7 +111,7 @@ val androidAbiToCargoTarget = mapOf(
     "x86_64" to "x86_64-linux-android",
 )
 
-val stageLibquicheAndroidJniLibs by tasks.registering(Copy::class) {
+val stageLibquicheAndroidJniLibs = tasks.register<Copy>("stageLibquicheAndroidJniLibs") {
     group = "build"
     description = "Copy libquiche.so into src/androidMain/jniLibs/<abi>/"
     if (!project.hasProperty("ci.skip.native.build")) {
@@ -137,7 +137,7 @@ tasks.matching { it.name.startsWith("bundle") && it.name.contains("Aar") }.confi
 // JVM resources layout `native/<os>/<arch>/libquiche.{dylib,so,dll}` mirrors
 // `KicheLoader`'s lookup path. Linux/Windows libs arrive via
 // `-Plibquiche.desktopDynamicDir` (set by CI from per-OS native runners).
-val stageLibquicheJvmResources by tasks.registering(Copy::class) {
+val stageLibquicheJvmResources = tasks.register<Copy>("stageLibquicheJvmResources") {
     group = "build"
     description = "Copy libquiche dynamic libs into src/jvmMain/resources/native/<os>/<arch>/"
     if (!project.hasProperty("ci.skip.native.build")) {
@@ -195,7 +195,7 @@ val stageLibquicheJvmResources by tasks.registering(Copy::class) {
 tasks.named("jvmJar") { dependsOn(stageLibquicheJvmResources) }
 tasks.named("jvmProcessResources") { dependsOn(stageLibquicheJvmResources) }
 
-val cleanLibquicheStaged by tasks.registering(Delete::class) {
+val cleanLibquicheStaged = tasks.register<Delete>("cleanLibquicheStaged") {
     delete(
         project.layout.projectDirectory.dir("src/androidMain/jniLibs"),
         project.layout.projectDirectory.dir("src/jvmMain/resources/native"),

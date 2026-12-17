@@ -30,7 +30,7 @@ kotlin {
             implementation(libs.kotlinx.coroutines.core)
             implementation(project(":ktor-server-kiche"))
         }
-        val androidAndJvmTest by creating {
+        val androidAndJvmTest = create("androidAndJvmTest") {
             dependsOn(commonTest.get())
         }
         androidUnitTest.get().dependsOn(androidAndJvmTest)
@@ -42,7 +42,7 @@ kotlin {
 }
 
 // Generate cert path constant for iOS tests (simulator has host filesystem access)
-val generateTestConstants by tasks.registering {
+val generateTestConstants = tasks.register("generateTestConstants") {
     val outputDir = layout.buildDirectory.dir("generated/iosTest/kotlin")
     val certDir = rootDir.resolve("third_party/quiche/quiche/examples").absolutePath
     outputs.dir(outputDir)

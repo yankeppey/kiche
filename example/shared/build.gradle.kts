@@ -65,7 +65,7 @@ kotlin {
             // TCP/HTTP-2 leg of the adaptive engine on iOS (NSURLSession).
             implementation(libs.ktor.client.darwin)
         }
-        val desktopMain by getting {
+        getByName("desktopMain") {
             dependencies {
                 implementation(compose.desktop.currentOs)
                 // Provide an SLF4J backend so ktor-network's internal logs surface on the

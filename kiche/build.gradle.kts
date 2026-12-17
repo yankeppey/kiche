@@ -79,7 +79,7 @@ kotlin {
         iosMain.dependencies { api(libs.libquiche) }
         androidMain.dependencies { api(libs.libquiche) }
         jvmMain.dependencies { api(libs.libquiche) }
-        val androidAndJvmMain by creating {
+        val androidAndJvmMain = create("androidAndJvmMain") {
             dependsOn(commonMain.get())
         }
         androidMain.get().dependsOn(androidAndJvmMain)
@@ -96,7 +96,7 @@ kotlin {
 }
 
 // Generate cert path constant for iOS tests (simulator has host filesystem access)
-val generateTestConstants by tasks.registering {
+val generateTestConstants = tasks.register("generateTestConstants") {
     val outputDir = layout.buildDirectory.dir("generated/kiche/iosTest/kotlin")
     val certDir = rootDir.resolve("third_party/quiche/quiche/examples").absolutePath
     outputs.dir(outputDir)
@@ -126,7 +126,7 @@ tasks.matching { it.name.contains("compileTestKotlinIos") }.configureEach {
 // macOS host JNI compile. Linux/Windows have their own scripts driven by
 // per-OS CI runners (scripts/build_quiche_jni_{linux.sh,windows.ps1}).
 val buildJniMacosFolder = rootProject.layout.buildDirectory.dir("buildJniMacos")
-val buildJniMacos by tasks.register<Exec>("buildJniMacos") {
+val buildJniMacos = tasks.register<Exec>("buildJniMacos") {
     group = "build"
     description = "Build macOS JNI wrapper, dynamically linked against libquiche.dylib"
     dependsOn(extractLibquicheJvmNative, extractLibquicheHeaders)
@@ -149,7 +149,7 @@ val buildJniMacos by tasks.register<Exec>("buildJniMacos") {
 // for unpacking. Distinct from the KMP `api(libs.libquiche)` declarations above —
 // those wire the runtime dependency graph; these give Gradle tasks the concrete
 // AAR / JAR files to extract `.so` / `.dylib` / `quiche.h` from.
-val libquicheNative by configurations.creating {
+val libquicheNative = configurations.create("libquicheNative") {
     isCanBeResolved = true
     isCanBeConsumed = false
 }
@@ -158,7 +158,7 @@ dependencies.add(
     "eu.buney.libquiche:libquiche-android:${libs.versions.libquiche.get()}@aar",
 )
 
-val libquicheNativeJvm by configurations.creating {
+val libquicheNativeJvm = configurations.create("libquicheNativeJvm") {
     isCanBeResolved = true
     isCanBeConsumed = false
 }
@@ -167,7 +167,7 @@ dependencies.add(
     "eu.buney.libquiche:libquiche-jvm:${libs.versions.libquiche.get()}",
 )
 
-val libquicheHeaders by configurations.creating {
+val libquicheHeaders = configurations.create("libquicheHeaders") {
     isCanBeResolved = true
     isCanBeConsumed = false
 }
@@ -178,7 +178,7 @@ dependencies.add(
 
 // A generic (non-typed) task + `doLast` + `unzipTo` is configuration-cache safe;
 // typed Copy/Sync tasks pulling from `zipTree(...)` fail to serialize.
-val extractLibquicheAndroidJni by tasks.registering {
+val extractLibquicheAndroidJni = tasks.register("extractLibquicheAndroidJni") {
     group = "build"
     description = "Unzip the :libquiche-android AAR — populates jni/<abi>/libquiche.so"
     inputs.files(libquicheNative)
@@ -195,7 +195,7 @@ val extractLibquicheAndroidJni by tasks.registering {
     }
 }
 
-val extractLibquicheJvmNative by tasks.registering {
+val extractLibquicheJvmNative = tasks.register("extractLibquicheJvmNative") {
     group = "build"
     description = "Unzip the :libquiche-jvm JAR — populates native/<os>/<arch>/libquiche.{dylib,so,dll}"
     inputs.files(libquicheNativeJvm)
@@ -212,7 +212,7 @@ val extractLibquicheJvmNative by tasks.registering {
     }
 }
 
-val extractLibquicheHeaders by tasks.registering {
+val extractLibquicheHeaders = tasks.register("extractLibquicheHeaders") {
     group = "build"
     description = "Unzip the :libquiche-headers JAR — populates include/quiche.h"
     inputs.files(libquicheHeaders)
@@ -280,7 +280,7 @@ tasks.named<Test>("jvmTest") {
     }
 }
 
-val cleanBuildJniMacos by tasks.registering(Delete::class) {
+val cleanBuildJniMacos = tasks.register<Delete>("cleanBuildJniMacos") {
     delete(buildJniMacosFolder)
 }
 
