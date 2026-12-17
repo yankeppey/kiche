@@ -6,8 +6,16 @@
 #   1. cargo: build libquiche.{a,so,dll,dll.lib}
 #   2. cmake: build libquiche_jni.{so,dll}, dynamically linked against libquiche
 #
-# Uploads `desktop-native-<OS>` artifact laid out as <os>/<arch>/libquiche_jni.{so,dll}.
-# Called by both ci.yml (validation) and release.yml (consumed by the JVM jar).
+# Uploads two artifacts per runner, since stage 1 already produces what the libquiche
+# module needs anyway:
+#   desktop-native-<OS>    <os>/<arch>/libquiche_jni.{so,dll}   → -Pkiche.desktopNativesDir
+#   libquiche-desktop-<OS> <os>/<arch>/libquiche.so | quiche.dll{,.lib}
+#                                                              → -Plibquiche.desktopDynamicDir
+# Called by ci.yml (validation) and release.yml (both artifacts consumed by the publish job).
+#
+# NOTE: libquiche-desktop-natives.yml produces the same second artifact for the
+# libquiche-only release path (release-libquiche.yml). The cargo stage is duplicated between
+# the two; worth collapsing onto this workflow if release-libquiche.yml is touched again.
 name: Desktop natives
 
 on:
@@ -83,21 +91,31 @@ jobs:
           # <root>/<arch>/. Mirror the layout `build_libquiche_windows.ps1` writes.
           ./scripts/build_quiche_jni_windows.ps1 x86_64
 
-      - name: Stage native artifact
+      - name: Stage native artifacts
         shell: bash
         run: |
-          mkdir -p staged
+          mkdir -p staged staged-libquiche
           if [ "$RUNNER_OS" = "Linux" ]; then
-            mkdir -p staged/linux/x86_64
+            mkdir -p staged/linux/x86_64 staged-libquiche/linux/x86_64
             cp build/buildJniLinux/x86_64/libquiche_jni.so staged/linux/x86_64/
+            cp build/quiche/linux/x86_64/libquiche.so       staged-libquiche/linux/x86_64/
           else
-            mkdir -p staged/windows/x86_64
+            mkdir -p staged/windows/x86_64 staged-libquiche/windows/x86_64
             cp build/buildJniWindows/x86_64/libquiche_jni.dll staged/windows/x86_64/
+            cp build/quiche/windows/x86_64/quiche.dll         staged-libquiche/windows/x86_64/
+            cp build/quiche/windows/x86_64/quiche.dll.lib     staged-libquiche/windows/x86_64/
           fi
 
       - uses: actions/upload-artifact@v7
         with:
           name: desktop-native-${{ runner.os }}
           path: staged/
+          retention-days: ${{ inputs.retention-days }}
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: libquiche-desktop-${{ runner.os }}
+          path: staged-libquiche/
           retention-days: ${{ inputs.retention-days }}
           if-no-files-found: error

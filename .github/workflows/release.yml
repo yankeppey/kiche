@@ -1,10 +1,18 @@
-# Tag-triggered :kiche release to Maven Central. Push a version tag (e.g.
-# v0.1.0-alpha.1) to publish. The tag must match `kiche` in
-# gradle/libs.versions.toml (logic ported from media.net's Jenkinsfiles).
+# Tag-triggered release to Maven Central. Push a version tag (e.g. v0.1.0-alpha.4) to publish.
+# The tag must match `kiche` in gradle/libs.versions.toml.
 #
-# Prerequisite: the `libquiche` version pinned in libs.versions.toml must
-# already be PUBLISHED on Maven Central (via release-libquiche.yml). This job
-# resolves libquiche transitively and packages :kiche on top of it.
+# One pass, one deployment. If the `libquiche` version pinned in libs.versions.toml is not on
+# Maven Central yet, this workflow builds and publishes it alongside kiche instead of making you
+# run release-libquiche.yml first and wait ~30 min for Central to propagate. The trick is the
+# same one ci.yml uses: libquiche goes to mavenLocal first, so kiche's extract tasks can resolve
+# `eu.buney.libquiche:libquiche` while it's still unpublished. All modules then go to Central in
+# a single Gradle invocation, which lands as a single deployment — one Publish click for both.
+#
+# When the pinned libquiche is already on Central the libquiche steps are skipped and this
+# behaves exactly like a kiche-only release (re-uploading an existing version would be rejected).
+#
+# release-libquiche.yml still exists for the other direction: bumping quiche without cutting a
+# kiche release.
 #
 # The deployment lands VALIDATED on https://central.sonatype.com/publishing/deployments;
 # promote to PUBLISHED manually once you're happy with it.
@@ -21,7 +29,69 @@ on:
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
 
 jobs:
-  # Linux/Windows libquiche_jni.{so,dll}, retained long enough for the publish job to fetch.
+  plan:
+    name: Resolve versions
+    runs-on: ubuntu-latest
+    outputs:
+      libquiche_version: ${{ steps.plan.outputs.libquiche_version }}
+      publish_libquiche: ${{ steps.plan.outputs.publish_libquiche }}
+      publish_tasks: ${{ steps.plan.outputs.publish_tasks }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Verify tag and decide whether libquiche ships too
+        id: plan
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          # First match only — `libquiche` appears again under [libraries].
+          KICHE=$(awk -F'"' '/^kiche[[:space:]]*=/{print $2; exit}' gradle/libs.versions.toml)
+          LIBQUICHE=$(awk -F'"' '/^libquiche[[:space:]]*=/{print $2; exit}' gradle/libs.versions.toml)
+
+          if [ "$TAG_VERSION" != "$KICHE" ]; then
+            echo "::error::tag $GITHUB_REF_NAME (parsed as $TAG_VERSION) does not match kiche=$KICHE in gradle/libs.versions.toml"
+            exit 1
+          fi
+          case "$LIBQUICHE" in
+            *-SNAPSHOT)
+              echo "::error::libquiche=$LIBQUICHE is a SNAPSHOT; a release must pin a released libquiche"
+              exit 1
+              ;;
+          esac
+
+          POM="https://repo1.maven.org/maven2/eu/buney/libquiche/libquiche/$LIBQUICHE/libquiche-$LIBQUICHE.pom"
+          CODE=$(curl -sS -o /dev/null -w '%{http_code}' "$POM")
+
+          TASKS=":kiche:publishToMavenCentral
+                 :ktor-kiche-webtransport:publishToMavenCentral
+                 :ktor-client-kiche:publishToMavenCentral
+                 :ktor-server-kiche:publishToMavenCentral
+                 :ktor-client-h3-adaptive:publishToMavenCentral"
+
+          case "$CODE" in
+            200)
+              echo "libquiche $LIBQUICHE is already on Central — releasing kiche only."
+              PUBLISH_LIBQUICHE=false
+              ;;
+            404)
+              echo "libquiche $LIBQUICHE is not on Central — releasing it together with kiche."
+              PUBLISH_LIBQUICHE=true
+              TASKS=":libquiche:publishToMavenCentral :libquiche-headers:publishToMavenCentral $TASKS"
+              ;;
+            *)
+              echo "::error::unexpected HTTP $CODE from $POM — refusing to guess whether libquiche $LIBQUICHE is published"
+              exit 1
+              ;;
+          esac
+
+          {
+            echo "libquiche_version=$LIBQUICHE"
+            echo "publish_libquiche=$PUBLISH_LIBQUICHE"
+            echo "publish_tasks=$(echo $TASKS | tr -s '[:space:]' ' ')"
+          } >> "$GITHUB_OUTPUT"
+
+  # Linux/Windows libquiche_jni.{so,dll} plus the libquiche.{so,dll} its cargo stage produces
+  # along the way. Retained long enough for the publish job to fetch both.
   desktop-natives:
     name: Desktop natives
     uses: ./.github/workflows/desktop-natives.yml
@@ -31,23 +101,15 @@ jobs:
   publish:
     name: Publish to Maven Central
     runs-on: macos-latest
-    needs: [desktop-natives]
+    needs: [plan, desktop-natives]
     permissions:
       contents: write   # create the GitHub Release
     steps:
+      # Submodules only matter when libquiche is built here — kiche itself never touches
+      # third_party/quiche, it consumes the published binaries.
       - uses: actions/checkout@v7
-        # Submodule checkout no longer required — :kiche doesn't touch
-        # third_party/quiche directly; libquiche binaries come from Maven Central.
-
-      - name: Verify tag matches libs.versions.toml
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          BUILD_VERSION=$(awk -F'"' '/^kiche[[:space:]]*=/{print $2; exit}' gradle/libs.versions.toml)
-          if [ "$TAG_VERSION" != "$BUILD_VERSION" ]; then
-            echo "::error::tag $GITHUB_REF_NAME (parsed as $TAG_VERSION) does not match kiche=$BUILD_VERSION in gradle/libs.versions.toml"
-            exit 1
-          fi
-          echo "Tag $GITHUB_REF_NAME matches kiche=$BUILD_VERSION; proceeding."
+        with:
+          submodules: ${{ needs.plan.outputs.publish_libquiche == 'true' && 'recursive' || 'false' }}
 
       - uses: actions/setup-java@v6
         with:
@@ -56,11 +118,38 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      # Android NDK is still required: AGP externalNativeBuild compiles
-      # libquiche_jni.so for the Android target. The NDK ships its own clang,
-      # so no separate host C toolchain install is needed for Android.
+      # Android NDK is required either way: AGP externalNativeBuild compiles libquiche_jni.so
+      # for the Android target, and cargo-ndk needs it for libquiche's Android ABIs. The NDK
+      # ships its own clang, so no separate host C toolchain install is needed.
       - name: Install Android NDK
         run: echo "y" | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724"
+
+      - name: Install Rust + cross targets
+        if: needs.plan.outputs.publish_libquiche == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: >-
+            aarch64-apple-darwin,x86_64-apple-darwin,
+            aarch64-apple-ios,aarch64-apple-ios-sim,
+            aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Cache cargo
+        if: needs.plan.outputs.publish_libquiche == 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: third_party/quiche
+
+      - name: Install cargo-ndk
+        if: needs.plan.outputs.publish_libquiche == 'true'
+        run: cargo install cargo-ndk --locked
+
+      - name: Download Linux/Windows libquiche binaries
+        if: needs.plan.outputs.publish_libquiche == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          path: libquiche-desktop
+          pattern: libquiche-desktop-*
+          merge-multiple: true
 
       - name: Download Linux/Windows kiche_jni natives
         uses: actions/download-artifact@v8
@@ -69,19 +158,31 @@ jobs:
           pattern: desktop-native-*
           merge-multiple: true
 
-      # Gradle resolves eu.buney.libquiche:libquiche from Maven Central, runs
-      # the extract tasks, then compiles libquiche_jni for macOS host + Android
-      # via its own task wiring (buildJniMacos + AGP externalNativeBuild).
-      # Linux/Windows kiche_jni libs come from -Pkiche.desktopNativesDir.
+      # Gradle resolves `eu.buney.libquiche:libquiche` from Maven Central, which doesn't have
+      # this version yet. mavenLocal is last in dependencyResolutionManagement, so staging the
+      # build there first lets kiche's extract tasks fall through to it. Signing runs here too
+      # (vanniktech signs release versions), hence the signing env.
+      - name: Stage libquiche in mavenLocal
+        if: needs.plan.outputs.publish_libquiche == 'true'
+        run: >-
+          ./gradlew
+          :libquiche:publishToMavenLocal
+          :libquiche-headers:publishToMavenLocal
+          -Plibquiche.desktopDynamicDir=${{ github.workspace }}/libquiche-desktop
+          --no-configuration-cache
+        env:
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyId: ${{ secrets.SIGNING_KEY_ID }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+
+      # Single invocation on purpose: the plugin bundles everything published in one build into
+      # one Central deployment, so libquiche and kiche land together and are promoted together.
       - name: Publish to Maven Central (VALIDATED)
         run: >-
           ./gradlew
-          :kiche:publishToMavenCentral
-          :ktor-kiche-webtransport:publishToMavenCentral
-          :ktor-client-kiche:publishToMavenCentral
-          :ktor-server-kiche:publishToMavenCentral
-          :ktor-client-h3-adaptive:publishToMavenCentral
+          ${{ needs.plan.outputs.publish_tasks }}
           -Pkiche.desktopNativesDir=${{ github.workspace }}/desktop-natives
+          -Plibquiche.desktopDynamicDir=${{ github.workspace }}/libquiche-desktop
           --no-configuration-cache
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
@@ -91,6 +192,15 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
 
       - name: Create GitHub Release
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+          if [ "$PUBLISH_LIBQUICHE" = "true" ]; then
+            gh release edit "$GITHUB_REF_NAME" --notes "$(
+              gh release view "$GITHUB_REF_NAME" --json body -q .body
+              printf '\n\nShipped with `eu.buney.libquiche:libquiche:%s` in the same Central deployment.\n' "$LIBQUICHE_VERSION"
+            )"
+          fi
         env:
           GH_TOKEN: ${{ github.token }}
+          PUBLISH_LIBQUICHE: ${{ needs.plan.outputs.publish_libquiche }}
+          LIBQUICHE_VERSION: ${{ needs.plan.outputs.libquiche_version }}
