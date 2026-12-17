@@ -10,6 +10,10 @@ plugins {
 android {
     namespace = "eu.buney.kiche.example"
     compileSdk = libs.versions.android.compileSdk.get().toInt()
+    // androidx.compose 1.13 (pulled in by Compose Multiplatform 1.13) requires compiling
+    // against API 37.1+. Only the example modules consume Compose, so the published library
+    // modules stay on plain compileSdk 37.
+    compileSdkMinor = libs.versions.android.compileSdkMinor.get().toInt()
 
     defaultConfig {
         applicationId = "eu.buney.kiche.example"

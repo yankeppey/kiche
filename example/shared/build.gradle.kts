@@ -16,7 +16,14 @@ kotlin {
     jvmToolchain(17)
     android {
         namespace = "eu.buney.kiche.example.shared"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        // The KMP library plugin has no `compileSdkMinor` scalar — the minor API level goes
+        // through the `compileSdk {}` spec. androidx.compose 1.13 (pulled in by Compose
+        // Multiplatform 1.13) requires compiling against API 37.1+.
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = libs.versions.android.compileSdkMinor.get().toInt()
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
     }
     jvm("desktop")

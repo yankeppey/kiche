@@ -1,17 +1,20 @@
 [versions]
-agp = "9.2.1"
+agp = "9.5.3"
 kiche = "0.1.0-alpha.3"
 libquiche = "0.28.0-1"
-kotlin = "2.3.21"
-ktor = "3.5.0"
+kotlin = "2.4.21"
+ktor = "3.6.2"
 kotlinx-coroutines = "1.11.0"
 android-compileSdk = "37"
+# Minor API level of compileSdk — androidx.compose 1.13 (Compose Multiplatform 1.13)
+# requires compiling against 37.1+.
+android-compileSdkMinor = "2"
 android-minSdk = "26"
 android-targetSdk = "36"
-vanniktechMavenPublish = "0.36.0"
-compose = "1.11.0"
+vanniktechMavenPublish = "0.37.0"
+compose = "1.13.0"
 androidx-activityCompose = "1.13.0"
-kermit = "2.1.0"
+kermit = "2.2.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
@@ -24,7 +27,7 @@ ktor-client-okhttp = { module = "io.ktor:ktor-client-okhttp", version.ref = "kto
 ktor-client-darwin = { module = "io.ktor:ktor-client-darwin", version.ref = "ktor" }
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinx-coroutines" }
-slf4j-simple = { module = "org.slf4j:slf4j-simple", version = "2.0.18" }
+slf4j-simple = { module = "org.slf4j:slf4j-simple", version = "2.0.20" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }
 kermit = { module = "co.touchlab:kermit", version.ref = "kermit" }
 libquiche = { module = "eu.buney.libquiche:libquiche", version.ref = "libquiche" }
