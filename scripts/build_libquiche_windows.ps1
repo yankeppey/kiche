@@ -28,6 +28,9 @@ $RustTarget = "x86_64-pc-windows-msvc"
 
 $OutDir = Join-Path $ProjectRoot "build/quiche/windows/$Arch"
 
+# No CARGO_PROFILE_RELEASE_* override: MSVC keeps debug info in a separate .pdb, so the .dll is
+# already small (3.2 MB in 0.28.0-1). See build_quiche_apple.sh for why the override is avoided.
+
 Write-Host "Building libquiche for $RustTarget ..."
 cargo build --manifest-path "$QuicheDir/quiche/Cargo.toml" --target $RustTarget --features ffi --release
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }

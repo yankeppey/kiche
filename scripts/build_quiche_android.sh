@@ -20,6 +20,11 @@ else
   export CARGO="${CARGO:-cargo}"
 fi
 
+# No CARGO_PROFILE_RELEASE_* overrides: CARGO_PROFILE_RELEASE_DEBUG=false makes rustc strip the
+# output, which produced an unlinkable Mach-O on the Apple targets. AGP strips the Android .so
+# into the AAR anyway (verified: 0% .debug_* in the published 0.28.0-1 AAR), so there is nothing
+# to win here and no reason to take the same risk.
+
 # Android ABI → Rust target mapping
 ABIS=("arm64-v8a" "armeabi-v7a" "x86_64")
 RUST_TARGETS=("aarch64-linux-android" "armv7-linux-androideabi" "x86_64-linux-android")

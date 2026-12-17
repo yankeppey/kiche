@@ -17,6 +17,15 @@ else
   export CARGO="${CARGO:-cargo}"
 fi
 
+# No CARGO_PROFILE_RELEASE_* overrides here on purpose. quiche's workspace Cargo.toml sets
+# `[profile.release] debug = true`, and the obvious fix — CARGO_PROFILE_RELEASE_DEBUG=false —
+# makes cargo pass rustc `-C strip=debuginfo`, whose Mach-O strip leaves a LINKEDIT that the
+# linker then refuses:
+#   ld: mis-aligned LINKEDIT string pool ... in libquiche.dylib
+# breaking the JNI wrapper link. The size it buys is irrelevant anyway: Mach-O keeps DWARF in a
+# separate .dSYM, so the .dylib is ~2.7 MB either way. Only the static archive carries the
+# weight, and that is handled by the explicit `strip -S` below.
+
 # Cargo target → output path mapping
 # Format: "rust_target output_sdk output_arch"
 TARGETS=(
@@ -62,8 +71,18 @@ for entry in "${TARGETS[@]}"; do
     mv "$QUICHE_DIR/quiche/src/build.rs.bak" "$QUICHE_DIR/quiche/src/build.rs"
   fi
 
+  # The .a needs stripping by hand. Cargo's `strip` profile option is a *link-time* rustc flag,
+  # and a staticlib is never linked — cargo just archives the object files — so it has literally
+  # no effect there (88.5 MB with and without). The bulk is DWARF in BoringSSL's C++ objects and
+  # in prebuilt Rust std, neither of which cargo's profile reaches. `strip -S` drops debug
+  # symbols from every archive member, keeping the symbol table that linking needs: 88.5 -> 11.5
+  # MB, which is what the published iOS cinterop klib embeds. The .dylib is left alone: Mach-O
+  # keeps its DWARF in a separate .dSYM, so it is ~2.7 MB regardless.
+  CARGO_OUT="$QUICHE_DIR/target/$RUST_TARGET/release"
+  strip -S "$CARGO_OUT/libquiche.a"
+
   # Copy the static library
-  cp "$QUICHE_DIR/target/$RUST_TARGET/release/libquiche.a" "$PREFIX/lib/"
+  cp "$CARGO_OUT/libquiche.a" "$PREFIX/lib/"
 
   # Copy headers
   cp "$QUICHE_DIR/quiche/include/quiche.h" "$PREFIX/include/"
