@@ -238,8 +238,19 @@ actual class KicheConnection private constructor(internal var ptr: COpaquePointe
         KicheException.check(quiche_conn_retire_dcid(conn(), dcidSeq.toULong()))
     }
 
-    actual fun retiredScidNext(): ByteArray? = readBytesOut { out, outLen ->
-        quiche_conn_retired_scid_next(conn(), out, outLen)
+    actual fun drainRetiredScids(): List<ByteArray> = memScoped {
+        val iter = quiche_conn_retired_scid_iter(conn()) ?: return emptyList()
+        try {
+            val result = mutableListOf<ByteArray>()
+            val out = alloc<CPointerVar<UByteVar>>()
+            val outLen = alloc<ULongVar>()
+            while (quiche_connection_id_iter_next(iter, out.ptr, outLen.ptr)) {
+                result.add(out.value?.readBytes(outLen.value.toInt()) ?: continue)
+            }
+            result
+        } finally {
+            quiche_connection_id_iter_free(iter)
+        }
     }
     //endregion
 
@@ -293,6 +304,10 @@ actual class KicheConnection private constructor(internal var ptr: COpaquePointe
         seq.value.toLong()
     }
 
+    // The per-target compile narrows `type` and calls the inner `else` branches redundant; the
+    // metadata compile commonizes `type` to an expect enum and *requires* them. Suppressed here
+    // rather than project-wide so a genuinely redundant `else` elsewhere still gets flagged.
+    @Suppress("REDUNDANT_ELSE_IN_WHEN")
     actual fun pathEventNext(): KichePathEvent? = memScoped {
         val ev = quiche_conn_path_event_next(conn()) ?: return null
         try {
@@ -315,6 +330,18 @@ actual class KicheConnection private constructor(internal var ptr: COpaquePointe
                         peer = extractSockaddr(peerSs.ptr),
                     )
                 }
+                QUICHE_PATH_EVENT_PMTU_UPDATED -> {
+                    val localSs = alloc<sockaddr_storage>(); val localLen = alloc<UIntVar>()
+                    val peerSs = alloc<sockaddr_storage>(); val peerLen = alloc<UIntVar>()
+                    val pmtu = alloc<ULongVar>()
+                    quiche_path_event_pmtu_updated(ev,
+                        localSs.ptr, localLen.ptr, peerSs.ptr, peerLen.ptr, pmtu.ptr)
+                    KichePathEvent.PmtuUpdated(
+                        local = extractSockaddr(localSs.ptr),
+                        peer = extractSockaddr(peerSs.ptr),
+                        pmtu = pmtu.value.toLong(),
+                    )
+                }
                 else -> {
                     val localSs = alloc<sockaddr_storage>(); val localLen = alloc<UIntVar>()
                     val peerSs = alloc<sockaddr_storage>(); val peerLen = alloc<UIntVar>()
@@ -330,7 +357,10 @@ actual class KicheConnection private constructor(internal var ptr: COpaquePointe
                         QUICHE_PATH_EVENT_PEER_MIGRATED ->
                             quiche_path_event_peer_migrated(ev, localSs.ptr, localLen.ptr, peerSs.ptr, peerLen.ptr)
                         // `type` commonizes to an expect enum in the metadata compile, where a
-                        // `when` over it is never exhaustive without an else branch.
+                        // `when` over it is never exhaustive without an else branch. Since the
+                        // PMTU_UPDATED case moved to the outer `when`, the per-target compile
+                        // narrows the remaining constants and warns that this else is redundant
+                        // — it is not. Dropping it fails compileIosMainKotlinMetadata.
                         else -> {}
                     }
                     val local = extractSockaddr(localSs.ptr)

@@ -176,7 +176,8 @@ actual class KicheConnection private constructor(private var handle: Long) : Aut
         KicheException.check(nativeRetireDcid(requireOpen(), dcidSeq))
     }
 
-    actual fun retiredScidNext(): ByteArray? = nativeRetiredScidNext(requireOpen())
+    actual fun drainRetiredScids(): List<ByteArray> =
+        nativeDrainRetiredScids(requireOpen())?.toList() ?: emptyList()
     //endregion
 
     //region Path migration & multi-path
@@ -340,7 +341,7 @@ actual class KicheConnection private constructor(private var handle: Long) : Aut
     private external fun nativeActiveScids(handle: Long): Long
     private external fun nativeNewScid(handle: Long, scid: ByteArray, resetToken: ByteArray, retireIfNeeded: Boolean): Long
     private external fun nativeRetireDcid(handle: Long, dcidSeq: Long): Int
-    private external fun nativeRetiredScidNext(handle: Long): ByteArray?
+    private external fun nativeDrainRetiredScids(handle: Long): Array<ByteArray>?
     private external fun nativeSetSession(handle: Long, session: ByteArray): Int
     private external fun nativeSession(handle: Long): ByteArray?
     private external fun nativeSetMaxIdleTimeout(handle: Long, v: Long): Int

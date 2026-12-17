@@ -399,13 +399,37 @@ JNI_FN(PKG, KicheConnection, nativeRetireDcid)(JNIEnv *env, jobject self, jlong 
     return quiche_conn_retire_dcid(CONN(handle), (uint64_t)dcidSeq);
 }
 
-JNIEXPORT jbyteArray JNICALL
-JNI_FN(PKG, KicheConnection, nativeRetiredScidNext)(JNIEnv *env, jobject self, jlong handle) {
+// quiche_conn_retired_scid_iter drains the whole retired set in one call, so everything the
+// iterator yields has to be handed back — there is no second chance to fetch what we skip.
+// The ids are read while the iterator is alive and copied into Java byte arrays right away,
+// because the pointers it hands out do not outlive quiche_connection_id_iter_free().
+#define KICHE_MAX_RETIRED_SCIDS 256
+
+JNIEXPORT jobjectArray JNICALL
+JNI_FN(PKG, KicheConnection, nativeDrainRetiredScids)(JNIEnv *env, jobject self, jlong handle) {
+    quiche_connection_id_iter *iter = quiche_conn_retired_scid_iter(CONN(handle));
+    if (!iter) return NULL;
+
+    jbyteArray scids[KICHE_MAX_RETIRED_SCIDS];
+    jsize count = 0;
     const uint8_t *out;
     size_t out_len;
-    if (!quiche_conn_retired_scid_next(CONN(handle), &out, &out_len)) return NULL;
-    jbyteArray result = (*env)->NewByteArray(env, (jsize)out_len);
-    (*env)->SetByteArrayRegion(env, result, 0, (jsize)out_len, (const jbyte *)out);
+
+    (*env)->EnsureLocalCapacity(env, KICHE_MAX_RETIRED_SCIDS + 8);
+    while (count < KICHE_MAX_RETIRED_SCIDS &&
+           quiche_connection_id_iter_next(iter, &out, &out_len)) {
+        jbyteArray scid = (*env)->NewByteArray(env, (jsize)out_len);
+        (*env)->SetByteArrayRegion(env, scid, 0, (jsize)out_len, (const jbyte *)out);
+        scids[count++] = scid;
+    }
+    quiche_connection_id_iter_free(iter);
+
+    jclass byteArrayCls = (*env)->FindClass(env, "[B");
+    jobjectArray result = (*env)->NewObjectArray(env, count, byteArrayCls, NULL);
+    for (jsize i = 0; i < count; i++) {
+        (*env)->SetObjectArrayElement(env, result, i, scids[i]);
+        (*env)->DeleteLocalRef(env, scids[i]);
+    }
     return result;
 }
 
@@ -700,9 +724,11 @@ JNI_FN(PKG, KicheConnection, nativePathEventNext)(JNIEnv *env, jobject self, jlo
 
     // Cached class/ctor IDs for the 5 simple event subclasses (local, peer) and ReusedSourceConnectionId
     static jclass clsNew = NULL, clsValidated = NULL, clsFailedValidation = NULL,
-                  clsClosed = NULL, clsPeerMigrated = NULL, clsReused = NULL;
+                  clsClosed = NULL, clsPeerMigrated = NULL, clsReused = NULL,
+                  clsPmtuUpdated = NULL;
     static jmethodID ctorNew = NULL, ctorValidated = NULL, ctorFailedValidation = NULL,
-                     ctorClosed = NULL, ctorPeerMigrated = NULL, ctorReused = NULL;
+                     ctorClosed = NULL, ctorPeerMigrated = NULL, ctorReused = NULL,
+                     ctorPmtuUpdated = NULL;
     if (!clsNew) {
         const char *simpleCtorSig = "(Leu/buney/kiche/KicheAddress;Leu/buney/kiche/KicheAddress;)V";
         #define CACHE_SIMPLE(clsVar, ctorVar, name) \
@@ -721,6 +747,11 @@ JNI_FN(PKG, KicheConnection, nativePathEventNext)(JNIEnv *env, jobject self, jlo
         ctorReused = (*env)->GetMethodID(env, clsReused, "<init>",
             "(JLeu/buney/kiche/KicheAddress;Leu/buney/kiche/KicheAddress;"
             "Leu/buney/kiche/KicheAddress;Leu/buney/kiche/KicheAddress;)V");
+
+        clsPmtuUpdated = (*env)->FindClass(env, "eu/buney/kiche/KichePathEvent$PmtuUpdated");
+        clsPmtuUpdated = (jclass)(*env)->NewGlobalRef(env, (jobject)clsPmtuUpdated);
+        ctorPmtuUpdated = (*env)->GetMethodID(env, clsPmtuUpdated, "<init>",
+            "(Leu/buney/kiche/KicheAddress;Leu/buney/kiche/KicheAddress;J)V");
     }
 
     enum quiche_path_event_type type = quiche_path_event_type(ev);
@@ -749,6 +780,22 @@ JNI_FN(PKG, KicheConnection, nativePathEventNext)(JNIEnv *env, jobject self, jlo
             (jlong)id, oldLocal, oldPeer, local, peer);
         (*env)->DeleteLocalRef(env, oldLocal);
         (*env)->DeleteLocalRef(env, oldPeer);
+        (*env)->DeleteLocalRef(env, local);
+        (*env)->DeleteLocalRef(env, peer);
+    } else if (type == QUICHE_PATH_EVENT_PMTU_UPDATED) {
+        // Carries a third out-param (the PMTU), so it can't share the (local, peer) path below.
+        struct sockaddr_storage local_ss, peer_ss;
+        socklen_t local_len, peer_len;
+        size_t pmtu = 0;
+        quiche_path_event_pmtu_updated(ev, &local_ss, &local_len, &peer_ss, &peer_len, &pmtu);
+        quiche_path_event_free(ev);
+
+        extract_sockaddr(&local_ss, ip_buf, &ip_len, &port);
+        jobject local = make_kiche_address(env, ip_buf, ip_len, port);
+        extract_sockaddr(&peer_ss, ip_buf, &ip_len, &port);
+        jobject peer = make_kiche_address(env, ip_buf, ip_len, port);
+
+        result = (*env)->NewObject(env, clsPmtuUpdated, ctorPmtuUpdated, local, peer, (jlong)pmtu);
         (*env)->DeleteLocalRef(env, local);
         (*env)->DeleteLocalRef(env, peer);
     } else {

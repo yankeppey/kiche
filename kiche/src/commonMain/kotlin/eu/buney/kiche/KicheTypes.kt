@@ -106,6 +106,14 @@ sealed class KichePathEvent {
     data class FailedValidation(val local: KicheAddress, val peer: KicheAddress) : KichePathEvent()
     data class Closed(val local: KicheAddress, val peer: KicheAddress) : KichePathEvent()
     data class PeerMigrated(val local: KicheAddress, val peer: KicheAddress) : KichePathEvent()
+
+    /** The validated PMTU for ordinary application traffic on this path changed. */
+    data class PmtuUpdated(
+        val local: KicheAddress,
+        val peer: KicheAddress,
+        val pmtu: Long,
+    ) : KichePathEvent()
+
     data class ReusedSourceConnectionId(
         val id: Long,
         val oldLocal: KicheAddress,

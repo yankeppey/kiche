@@ -608,16 +608,21 @@ class KicheH3Test {
 
     /**
      * Ported from h3/mod.rs:headers_blocked()
-     * With max_data=70, the first request succeeds but the second is
+     * With max_data=75, the first request succeeds but the second is
      * blocked by connection-level flow control (StreamBlocked). After
      * advancing (which triggers MAX_DATA), the second request succeeds.
+     *
+     * quiche 0.30.0 fixed connection-level flow-control double counting from
+     * zero-length non-FIN STREAM frames, which changed how much credit the H3
+     * handshake consumes; upstream raised this limit from 70 to 75 in the same
+     * release, so at 70 even the *first* request now fails with StreamBlocked.
      *
      * Note: Rust test also checks data_blocked counters — skipped.
      */
     @Test
     fun testHeadersBlocked() {
         TestSession.newWithQuicConfig {
-            setInitialMaxData(70)
+            setInitialMaxData(75)
             setInitialMaxStreamDataBidiLocal(150)
             setInitialMaxStreamDataBidiRemote(150)
             setInitialMaxStreamDataUni(150)

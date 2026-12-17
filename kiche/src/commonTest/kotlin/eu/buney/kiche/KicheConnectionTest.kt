@@ -1284,8 +1284,13 @@ class KicheConnectionTest {
 
     /**
      * Ported from tests.rs:path_probing_dos()
-     * Forged packets reusing an unverified path's CID over a different 4-tuple
-     * triggers ReusedSourceConnectionId event.
+     * A forged packet reusing an unverified path's CID over a different 4-tuple must not get a
+     * path of its own.
+     *
+     * quiche 0.30 moved the `ReusedSourceConnectionId` notification to after a successful path
+     * insertion. Here both existing paths hold DCIDs, so `make_room_for_new_path()` can evict
+     * neither and the insertion never happens — the server queues no event at all, where 0.28
+     * emitted `ReusedSourceConnectionId`. Upstream changed the same assertion in that release.
      */
     @Test
     fun testPathProbingDos() {
@@ -1329,20 +1334,25 @@ class KicheConnectionTest {
             )
             assertNull(pipe.server.pathEventNext())
 
+            // The server knows two paths at this point: the original client address and the
+            // probed one. Stands in for upstream's `pipe.server.paths.len() == 2`.
+            assertEquals(
+                listOf(TestPipe.CLIENT_ADDR, clientAddr2),
+                pipe.server.pathsIter(serverAddr),
+            )
+
             // Forge a packet: re-probe but tamper the source address.
             assertEquals(1L, pipe.client.probePath(clientAddr2, serverAddr))
             val flight = pipe.emitFlight(pipe.client)
             val spoofedFlight = flight.map { (pkt, si) -> pkt to si.copy(from = clientAddr3) }
             pipe.processFlight(pipe.server, spoofedFlight)
 
-            val event = pipe.server.pathEventNext()
-            assertTrue(event is KichePathEvent.ReusedSourceConnectionId)
-            assertEquals(1L, event.id)
-            assertEquals(serverAddr, event.oldLocal)
-            assertEquals(clientAddr2, event.oldPeer)
-            assertEquals(serverAddr, event.local)
-            assertEquals(clientAddr3, event.peer)
+            // No event, and no path for the forged 4-tuple.
             assertNull(pipe.server.pathEventNext())
+            assertEquals(
+                listOf(TestPipe.CLIENT_ADDR, clientAddr2),
+                pipe.server.pathsIter(serverAddr),
+            )
         }
     }
 

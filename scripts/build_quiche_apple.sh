@@ -34,16 +34,10 @@ for entry in "${TARGETS[@]}"; do
 
   echo "▶️  Building quiche for $RUST_TARGET ($SDK/$ARCH)..."
 
-  # Workaround: quiche's build.rs doesn't distinguish aarch64-apple-ios from
-  # aarch64-apple-ios-sim — it always uses the "iphoneos" sysroot for aarch64.
-  # We temporarily patch build.rs to use "iphonesimulator" for sim targets.
-  if [[ "$RUST_TARGET" == "aarch64-apple-ios-sim" ]]; then
-    sed -i.bak \
-      's/("CMAKE_OSX_SYSROOT", "iphoneos")/("CMAKE_OSX_SYSROOT", "iphonesimulator")/' \
-      "$QUICHE_DIR/quiche/src/build.rs"
-    # Force rebuild of the build script
-    touch "$QUICHE_DIR/quiche/src/build.rs"
-  fi
+  # quiche 0.28 built a vendored BoringSSL from its own build.rs and always picked the
+  # "iphoneos" sysroot for aarch64, so the sim target needed build.rs patched. Since 0.29 the
+  # vendored copy is gone and the TLS backend is the `boring` crate, whose build script picks
+  # the Apple sysroot from the target triple itself. No patching needed.
 
   # For iOS targets, use `cargo rustc --crate-type staticlib` to avoid cdylib
   # linking which fails due to missing iOS SDK symbols (___chkstk_darwin).

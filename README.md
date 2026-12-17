@@ -174,8 +174,8 @@ fun main() {
 
 ## Building from source
 
-quiche (Rust + BoringSSL) is vendored as a git submodule, pinned to quiche **`0.28.0`**, so clone
-recursively:
+quiche (Rust, BoringSSL via the [`boring`](https://crates.io/crates/boring) crate) is vendored as
+a git submodule, pinned to quiche **`0.30.1`**, so clone recursively:
 
 ```
 git clone --recurse-submodules https://github.com/yankeppey/kiche.git

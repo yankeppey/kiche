@@ -83,7 +83,14 @@ expect class KicheConnection : AutoCloseable {
     fun activeScids(): Long
     fun newScid(scid: ByteArray, resetToken: ByteArray, retireIfNeeded: Boolean): Long
     fun retireDcid(dcidSeq: Long)
-    fun retiredScidNext(): ByteArray?
+
+    /**
+     * Drains every currently retired source connection ID and returns them.
+     *
+     * quiche drains the whole set in one call, so there is no one-at-a-time variant: anything
+     * not returned here is gone. Call [retiredScids] first if you only need the count.
+     */
+    fun drainRetiredScids(): List<ByteArray>
     //endregion
 
     //region Path migration & multi-path
